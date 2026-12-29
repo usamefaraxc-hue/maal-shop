@@ -1,0 +1,103 @@
+<!doctype html><html lang="so"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DukaanPro</title>
+<style>
+:root{--bg:#f3f7f5;--card:#fff;--ink:#12261f;--line:#cfdcd5;--main:#0b6b4f;--warn:#b54708;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1a16;--card:#18261f;--ink:#e8f1ed;--line:#30463b;--main:#1f8a68;--warn:#ffae6b;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif;padding:12px 12px 90px}
+h2{margin:4px 0 12px}
+input,textarea,button{font:inherit;box-sizing:border-box;border-radius:8px;border:1px solid var(--line);padding:11px;background:var(--card);color:var(--ink)}
+input,textarea{width:100%;margin-bottom:8px}
+button{background:var(--main);color:#fff;border:0;font-weight:600}
+.row{display:flex;gap:8px;align-items:center;background:var(--card);border-bottom:1px solid var(--line);padding:10px}
+.row b{flex:1}.low{color:var(--warn)}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:4px;padding:8px;background:var(--card)}
+nav button{flex:1;padding:12px 2px}
+</style>
+<h2>DukaanPro</h2><main id="m"></main><nav id="n" hidden></nav>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+const $=i=>document.getElementById(i),m=$('m');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const day=()=>new Date().toLocaleDateString('en-CA');
+const fail=e=>alert('Khalad: '+e.message);
+let cfg,auth,db,me,owner,name,products=[],sales=[],staff=[],cart={},tab='pos',q='',subs=[];
+try{if(location.hash.length>1)localStorage.cfg=atob(location.hash.slice(1));cfg=JSON.parse(localStorage.cfg)}catch(e){}
+if(!cfg){
+ m.innerHTML='<p>Halkan ku dheji firebaseConfig-ga:</p><textarea id="c" rows="9"></textarea><button id="s">Kaydi</button>';
+ $('s').onclick=()=>{const o={};for(const x of $('c').value.matchAll(/(\w+)["']?\s*:\s*["']([^"']+)["']/g))o[x[1]]=x[2];
+  if(!o.apiKey||!o.projectId)return alert('Config-ga oo dhan koobi');localStorage.cfg=JSON.stringify(o);location.reload()};
+}else start();
+function start(){
+ firebase.initializeApp(cfg);auth=firebase.auth();db=firebase.firestore();db.enablePersistence().catch(()=>{});
+ auth.onAuthStateChanged(async u=>{
+  subs.forEach(f=>f());subs=[];cart={};me=u;$('n').hidden=true;
+  if(!u)return login();
+  try{
+   const shop=db.doc('meta/shop'),mine=db.doc('users/'+u.uid);
+   let s=await shop.get();
+   if(!s.exists){if(!confirm('Ma adigaa milkiilaha tukaanka?'))return auth.signOut();await shop.set({owner:u.uid});s=await shop.get()}
+   owner=s.data().owner===u.uid;
+   let p=await mine.get();
+   if(!p.exists){await mine.set({name:u.email.split('@')[0],ok:false});p=await mine.get()}
+   name=p.data().name;
+   if(!owner&&!p.data().ok){m.innerHTML='<p>Sug: milkiilaha ha kuu oggolaado, kadib dib u fur.</p>';return}
+   watch(db.collection('products'),d=>products=d.sort((a,b)=>a.name.localeCompare(b.name)));
+   let sq=db.collection('sales').where('day','==',day());if(!owner)sq=sq.where('uid','==',u.uid);
+   watch(sq,d=>sales=d);
+   if(owner)watch(db.collection('users'),d=>staff=d.filter(x=>x.id!==u.uid));
+   menu();draw();
+  }catch(e){fail(e)}
+ });
+}
+function watch(ref,set){subs.push(ref.onSnapshot(s=>{set(s.docs.map(d=>({id:d.id,...d.data()})));if(!(tab==='stock'&&$('bulk')&&$('bulk').value))draw()},fail))}
+function login(){
+ m.innerHTML='<input id="e" type="email" placeholder="Email"><input id="p" type="password" placeholder="Password (6+)"><button id="in">Gal</button> <button id="up">Samee akoon</button>';
+ const go=f=>()=>auth[f]($('e').value.trim(),$('p').value).catch(fail);
+ $('in').onclick=go('signInWithEmailAndPassword');$('up').onclick=go('createUserWithEmailAndPassword');
+}
+function menu(){
+ const t=[['pos','Iibi'],['rep','Maanta']];if(owner)t.push(['stock','Alaab'],['team','Shaqaale']);
+ $('n').hidden=false;$('n').innerHTML=t.map(x=>`<button data-t="${x[0]}">${x[1]}</button>`).join('');
+}
+const total=()=>Object.entries(cart).reduce((s,[i,n])=>s+n*(products.find(p=>p.id===i)?.price||0),0);
+function draw(){
+ if(tab==='pos'){
+  m.innerHTML=`<input id="q" placeholder="Raadi alaab" value="${esc(q)}"><div id="l"></div><h2>Wadar: <span id="t"></span> DJF</h2><button id="sell">Dhammee iibka</button>`;
+  const list=()=>{$('l').innerHTML=products.filter(p=>cart[p.id]||p.name.toLowerCase().includes(q.toLowerCase())).map(p=>`<div class="row"><b>${esc(p.name)}<br><small class="${p.stock<=5?'low':''}">${p.price} DJF, haray ${p.stock}</small></b><input style="width:72px;margin:0" type="number" inputmode="decimal" min="0" step="any" data-q="${p.id}" value="${cart[p.id]||''}"><button data-add="${p.id}">+</button></div>`).join('')||'<p>Alaab lama helin.</p>';$('t').textContent=total()};
+  list();$('q').oninput=e=>{q=e.target.value;list()};
+ }else if(tab==='rep'){
+  m.innerHTML=`<h2>Maanta: ${sales.reduce((s,x)=>s+x.total,0)} DJF</h2>`+sales.sort((a,b)=>b.at-a.at).map(s=>`<div class="row"><b>${esc(s.by)}<br><small>${s.items.map(i=>esc(i.name)+' x'+i.qty).join(', ')}</small></b>${s.total}</div>`).join('');
+ }else if(tab==='stock'){
+  m.innerHTML='<p>Sadar kasta: magac, qiimo, tirada. Magac jira wuu cusboonaysiinayaa.</p><textarea id="bulk" rows="4" placeholder="Sonkor 1kg, 200, 50"></textarea><button id="add">Kaydi alaabta</button>'+products.map(p=>`<div class="row"><b>${esc(p.name)}</b><span class="${p.stock<=5?'low':''}">${p.price} DJF, ${p.stock}</span></div>`).join('');
+ }else{
+  m.innerHTML='<button id="link">Koobi linkiga shaqaalaha</button>'+staff.map(u=>`<div class="row"><b>${esc(u.name)}</b><button data-u="${u.id}" data-ok="${u.ok}">${u.ok?'Ka jooji':'Oggolow'}</button></div>`).join('')+'<p><button id="out">Ka bax</button></p>';
+ }
+ if(tab==='rep'&&!owner)m.innerHTML+='<p><button id="out">Ka bax</button></p>';
+}
+m.addEventListener('change',e=>{const i=e.target.dataset.q;if(!i)return;const v=Number(e.target.value);if(v>0)cart[i]=v;else delete cart[i];$('t').textContent=total()});
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.t){tab=d.t;draw()}
+ if(d.add){cart[d.add]=(cart[d.add]||0)+1;draw()}
+ if(d.u)db.doc('users/'+d.u).update({ok:d.ok!=='true'}).catch(fail);
+ if(b.id==='out')auth.signOut();
+ if(b.id==='link'){const l=location.href.split('#')[0]+'#'+btoa(JSON.stringify(cfg));navigator.clipboard.writeText(l).then(()=>alert('Waa la koobiyay'),()=>prompt('Koobi',l))}
+ if(b.id==='sell'){
+  const items=Object.entries(cart).map(([id,qty])=>{const p=products.find(x=>x.id===id);return p&&{id,qty,name:p.name,price:p.price}}).filter(Boolean);
+  if(!items.length||!confirm('Iibi '+total()+' DJF?'))return;
+  const w=db.batch();
+  w.set(db.collection('sales').doc(),{items,total:total(),uid:me.uid,by:name,day:day(),at:Date.now()});
+  items.forEach(i=>w.update(db.doc('products/'+i.id),{stock:firebase.firestore.FieldValue.increment(-i.qty)}));
+  w.commit().catch(fail);cart={};q='';draw();
+ }
+ if(b.id==='add'){
+  const w=db.batch();let n=0;
+  for(const line of $('bulk').value.split('\n')){const a=line.split(',').map(x=>x.trim());if(a.length<3||!a[0]||!a[1]||!a[2]||isNaN(a[1])||isNaN(a[2]))continue;
+   const old=products.find(p=>p.name.toLowerCase()===a[0].toLowerCase());
+   w.set(old?db.doc('products/'+old.id):db.collection('products').doc(),{name:a[0],price:+a[1],stock:+a[2]});n++}
+  if(!n)return alert('Qor sida: magac, qiimo, tirada');
+  $('bulk').value='';w.commit().catch(fail);draw();
+ }
+});
+</script></html>
