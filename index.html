@@ -9,8 +9,11 @@ input,textarea{width:100%;margin-bottom:8px}
 button{background:var(--main);color:#fff;border:0;font-weight:600}
 .row{display:flex;gap:8px;align-items:center;background:var(--card);border-bottom:1px solid var(--line);padding:10px}
 .row b{flex:1}.low{color:var(--warn)}
-nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:4px;padding:8px;background:var(--card)}
-nav button{flex:1;padding:12px 2px}
+#inv{background:#fff;color:#000;padding:10px;border-radius:8px}#inv h3,#inv p{margin:4px 0;text-align:center}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #999;padding:5px;text-align:right}td:nth-child(2),th:nth-child(2){text-align:left}
+@media print{body{background:#fff;padding:0}nav,h2,.no{display:none}}
+nav{overflow-x:auto;position:fixed;left:0;right:0;bottom:0;display:flex;gap:4px;padding:8px;background:var(--card)}
+nav button{flex:1 0 auto;padding:12px 2px}
 </style>
 <h2>DukaanPro</h2><main id="m"></main><nav id="n" hidden></nav>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -21,7 +24,7 @@ const $=i=>document.getElementById(i),m=$('m');
 const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 const day=()=>new Date().toLocaleDateString('en-CA');
 const fail=e=>alert('Khalad: '+e.message);
-let cfg,auth,db,me,owner,name,products=[],sales=[],staff=[],cart={},tab='pos',q='',subs=[];
+let cfg,auth,db,me,owner,name,products=[],sales=[],staff=[],cart={},tab='pos',q='',inv,cust='',subs=[];
 try{if(location.hash.length>1)localStorage.cfg=atob(location.hash.slice(1));cfg=JSON.parse(localStorage.cfg)}catch(e){}
 if(!cfg){
  m.innerHTML='<p>Halkan ku dheji firebaseConfig-ga:</p><textarea id="c" rows="9"></textarea><button id="s">Kaydi</button>';
@@ -43,59 +46,102 @@ function start(){
    name=p.data().name;
    if(!owner&&!p.data().ok){m.innerHTML='<p>Sug: milkiilaha ha kuu oggolaado, kadib dib u fur.</p>';return}
    watch(db.collection('products'),d=>products=d.sort((a,b)=>a.name.localeCompare(b.name)));
-   let sq=db.collection('sales').where('day','==',day());if(!owner)sq=sq.where('uid','==',u.uid);
+   let sq=db.collection('sales');if(!owner)sq=sq.where('uid','==',u.uid);
    watch(sq,d=>sales=d);
    if(owner)watch(db.collection('users'),d=>staff=d.filter(x=>x.id!==u.uid));
    menu();draw();
   }catch(e){fail(e)}
  });
 }
-function watch(ref,set){subs.push(ref.onSnapshot(s=>{set(s.docs.map(d=>({id:d.id,...d.data()})));if(!(tab==='stock'&&$('bulk')&&$('bulk').value))draw()},fail))}
+function watch(ref,set){subs.push(ref.onSnapshot(s=>{set(s.docs.map(d=>({id:d.id,...d.data()})));if(!($('bulk')&&$('bulk').value))draw()},fail))}
 function login(){
  m.innerHTML='<input id="e" type="email" placeholder="Email"><input id="p" type="password" placeholder="Password (6+)"><button id="in">Gal</button> <button id="up">Samee akoon</button>';
  const go=f=>()=>auth[f]($('e').value.trim(),$('p').value).catch(fail);
  $('in').onclick=go('signInWithEmailAndPassword');$('up').onclick=go('createUserWithEmailAndPassword');
 }
 function menu(){
- const t=[['pos','Iibi'],['rep','Maanta']];if(owner)t.push(['stock','Alaab'],['team','Shaqaale']);
+ const t=[['pos','Iibi'],['rep','Maanta']];if(owner)t.push(['dash','Guud'],['stock','Alaab'],['buy','Iibsi'],['debt','Deyn'],['team','Shaqaale']);
  $('n').hidden=false;$('n').innerHTML=t.map(x=>`<button data-t="${x[0]}">${x[1]}</button>`).join('');
 }
+const sold=()=>sales.filter(x=>!x.type),sum=(a,f)=>Math.round(a.reduce((t,x)=>t+f(x),0));
+const profit=x=>x.items.reduce((t,i)=>t+(i.cost?(i.price-i.cost)*i.qty:0),0);
+const row=(a,b,extra='')=>`<div class="row" ${extra}><b>${a}</b><span>${b}</span></div>`;
+function debts(){const d={};for(const x of sales){if(!x.type&&x.credit)d[x.cust]=(d[x.cust]||0)+x.total;if(x.type==='pay')d[x.cust]=(d[x.cust]||0)-x.total}return d}
+let pick;
 const total=()=>Object.entries(cart).reduce((s,[i,n])=>s+n*(products.find(p=>p.id===i)?.price||0),0);
-function draw(){
- if(tab==='pos'){
-  m.innerHTML=`<input id="q" placeholder="Raadi alaab" value="${esc(q)}"><div id="l"></div><h2>Wadar: <span id="t"></span> DJF</h2><button id="sell">Dhammee iibka</button>`;
-  const list=()=>{$('l').innerHTML=products.filter(p=>cart[p.id]||p.name.toLowerCase().includes(q.toLowerCase())).map(p=>`<div class="row"><b>${esc(p.name)}<br><small class="${p.stock<=5?'low':''}">${p.price} DJF, haray ${p.stock}</small></b><input style="width:72px;margin:0" type="number" inputmode="decimal" min="0" step="any" data-q="${p.id}" value="${cart[p.id]||''}"><button data-add="${p.id}">+</button></div>`).join('')||'<p>Alaab lama helin.</p>';$('t').textContent=total()};
-  list();$('q').oninput=e=>{q=e.target.value;list()};
- }else if(tab==='rep'){
-  m.innerHTML=`<h2>Maanta: ${sales.reduce((s,x)=>s+x.total,0)} DJF</h2>`+sales.sort((a,b)=>b.at-a.at).map(s=>`<div class="row"><b>${esc(s.by)}<br><small>${s.items.map(i=>esc(i.name)+' x'+i.qty).join(', ')}</small></b>${s.total}</div>`).join('');
- }else if(tab==='stock'){
-  m.innerHTML='<p>Sadar kasta: magac, qiimo, tirada. Magac jira wuu cusboonaysiinayaa.</p><textarea id="bulk" rows="4" placeholder="Sonkor 1kg, 200, 50"></textarea><button id="add">Kaydi alaabta</button>'+products.map(p=>`<div class="row"><b>${esc(p.name)}</b><span class="${p.stock<=5?'low':''}">${p.price} DJF, ${p.stock}</span></div>`).join('');
- }else{
-  m.innerHTML='<button id="link">Koobi linkiga shaqaalaha</button>'+staff.map(u=>`<div class="row"><b>${esc(u.name)}</b><button data-u="${u.id}" data-ok="${u.ok}">${u.ok?'Ka jooji':'Oggolow'}</button></div>`).join('')+'<p><button id="out">Ka bax</button></p>';
- }
- if(tab==='rep'&&!owner)m.innerHTML+='<p><button id="out">Ka bax</button></p>';
+const num=n=>Number(n).toLocaleString('en-US');
+function invoice(){
+ const d=new Date(inv.at);
+ m.innerHTML=`<div id="inv"><h3>MAAL SHOP</h3><p>Djibouti</p><h3>INVOICE</h3>
+ <p>MS-${inv.at.toString().slice(-8)} | ${d.toLocaleDateString('en-GB')} ${d.toLocaleTimeString('en-GB')}</p>
+ <p>${inv.credit?'DEYN':'LA BIXIYAY'}</p><p>Customer: ${esc(inv.cust||'Cash')} | Iibiye: ${esc(inv.by)}</p>
+ <table><tr><th>#</th><th>Items</th><th>Unitcost</th><th>Qty</th><th>Amount</th></tr>
+ ${inv.items.map((i,k)=>`<tr><td>${k+1}</td><td>${esc(i.name)}</td><td>${num(i.price)}</td><td>${i.qty}</td><td>${num(i.price*i.qty)}</td></tr>`).join('')}
+ <tr><th colspan="4">Grand Total</th><th>${num(inv.total)} DJF</th></tr></table></div>
+ <p class="no"><button id="print">Daabac / PDF</button></p>`;
 }
+function draw(){
+ if(tab==='inv')return invoice();
+ const today=sold().filter(x=>x.day===day()),out='<p><button id="out">Ka bax</button></p>';
+ if(tab==='pos'){
+  m.innerHTML=`<input id="cust" placeholder="Magaca macmiilka" value="${esc(cust)}"><label><input type="checkbox" id="credit" style="width:auto"> Deyn</label><input id="q" placeholder="Raadi alaab" value="${esc(q)}"><div id="l"></div><h2>Wadar: <span id="t"></span> DJF</h2><button id="sell">Dhammee iibka</button>`;
+  const list=()=>{$('l').innerHTML=products.filter(p=>cart[p.id]||p.name.toLowerCase().includes(q.toLowerCase())).map(p=>`<div class="row"><b>${esc(p.name)}<br><small class="${p.stock<=5?'low':''}">${p.price} DJF, haray ${p.stock}</small></b><input style="width:72px;margin:0" type="number" inputmode="decimal" min="0" step="any" data-q="${p.id}" value="${cart[p.id]||''}"><button data-add="${p.id}">+</button></div>`).join('')||'<p>Alaab lama helin.</p>';$('t').textContent=total()};
+  list();$('cust').oninput=e=>cust=e.target.value;$('q').oninput=e=>{q=e.target.value;list()};
+ }else if(tab==='rep'){
+  m.innerHTML=`<h2>Maanta: ${sum(today,x=>x.total)} DJF</h2>`+today.sort((a,b)=>b.at-a.at).map(s=>row(esc(s.by)+'<br><small>'+s.items.map(i=>esc(i.name)+' x'+i.qty).join(', ')+'</small>',s.total+(s.credit?' (deyn)':''),`data-inv="${s.id}"`)).join('')+out;
+ }else if(tab==='dash'){
+  const mon=sold().filter(x=>x.day.startsWith(day().slice(0,7))),who={};today.forEach(x=>who[x.by]=(who[x.by]||0)+x.total);
+  m.innerHTML=row('Iibka maanta',sum(today,x=>x.total))+row('Faa\'iidada maanta',sum(today,profit))+row('Iibka bishan',sum(mon,x=>x.total))+row('Faa\'iidada bishan',sum(mon,profit))+row('Qiimaha stock-ga (iibsi)',sum(products,p=>p.stock*(p.cost||0)))+row('Deynta maqan',sum(Object.values(debts()),x=>x))+'<h2>Shaqaalaha maanta</h2>'+Object.entries(who).map(([n,v])=>row(esc(n),v)).join('')+'<h2>Sii dhammaanaya</h2>'+products.filter(p=>p.stock<=5).map(p=>row(esc(p.name),p.stock)).join('');
+ }else if(tab==='stock'){
+  const p=products.find(x=>x.id===pick);
+  m.innerHTML=p?`<button data-p="">Dib</button><h2>${esc(p.name)}: haray ${p.stock}</h2>`+sales.filter(x=>x.items?.some(i=>i.id===p.id)).sort((a,b)=>b.at-a.at).map(x=>row(x.day+' '+esc(x.by),(x.type==='buy'?'+':'-')+x.items.find(i=>i.id===p.id).qty)).join(''):'<p>Magac, qiimaha iibka, tirada, qiimaha iibsiga. Riix alaab si aad u aragto dhaqdhaqaaqeeda.</p><textarea id="bulk" rows="4" placeholder="Sonkor 1kg, 200, 50, 170"></textarea><button id="add">Kaydi alaabta</button>'+products.map(p=>row(esc(p.name),p.price+' DJF, '+p.stock,`data-p="${p.id}"`)).join('');
+ }else if(tab==='buy'){
+  m.innerHTML='<input id="sup" placeholder="Alaab-keenaha"><p>Sadar kasta: magac, tirada, qiimaha iibsiga (halkii mid)</p><textarea id="bulk" rows="6" placeholder="Sonkor 1kg, 20, 170"></textarea><button id="buy">Ku dar stock-ga</button>'+sales.filter(x=>x.type==='buy').sort((a,b)=>b.at-a.at).map(x=>row(x.day+' '+esc(x.cust),x.total)).join('');
+ }else if(tab==='debt'){
+  m.innerHTML='<h2>Deynta</h2>'+(Object.entries(debts()).filter(x=>x[1]>0).map(([n,v])=>`<div class="row"><b>${esc(n)}</b><span>${v}</span><button data-pay="${esc(n)}">Bixin</button></div>`).join('')||'<p>Deyn ma jirto.</p>');
+ }else{
+  m.innerHTML='<button id="link">Koobi linkiga shaqaalaha</button>'+staff.map(u=>`<div class="row"><b>${esc(u.name)}</b><button data-u="${u.id}" data-ok="${u.ok}">${u.ok?'Ka jooji':'Oggolow'}</button></div>`).join('')+out;
+ }
+}
+const doc=o=>({...o,uid:me.uid,by:name,day:day(),at:Date.now()});
 m.addEventListener('change',e=>{const i=e.target.dataset.q;if(!i)return;const v=Number(e.target.value);if(v>0)cart[i]=v;else delete cart[i];$('t').textContent=total()});
 document.addEventListener('click',e=>{
+ const pr=e.target.closest('[data-p]');if(pr){pick=pr.dataset.p;return draw()}
+ const r=e.target.closest('[data-inv]');if(r){inv=sales.find(x=>x.id===r.dataset.inv);tab='inv';return draw()}
  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
  if(d.t){tab=d.t;draw()}
  if(d.add){cart[d.add]=(cart[d.add]||0)+1;draw()}
+ if(d.pay){const v=Number(prompt('Immisa ayuu bixiyay?'));if(v>0)db.collection('sales').add(doc({type:'pay',cust:d.pay,total:v,items:[]})).catch(fail)}
+ if(b.id==='buy'){
+  const w=db.batch(),items=[];
+  for(const line of $('bulk').value.split('\n')){const a=line.split(',').map(x=>x.trim()),qty=+a[1],cost=+a[2];if(!a[0]||!(qty>0)||!(cost>0))continue;
+   const old=products.find(p=>p.name.toLowerCase()===a[0].toLowerCase()),ref=old?db.doc('products/'+old.id):db.collection('products').doc();
+   if(old)w.update(ref,{cost,stock:firebase.firestore.FieldValue.increment(qty)});else w.set(ref,{name:a[0],price:0,cost,stock:qty});
+   items.push({id:ref.id,name:a[0],qty,price:cost})}
+  if(!items.length)return alert('Qor sida: magac, tirada, qiimaha');
+  w.set(db.collection('sales').doc(),doc({type:'buy',cust:$('sup').value,items,total:sum(items,i=>i.price*i.qty)}));
+  $('bulk').value='';w.commit().catch(fail);draw();
+ }
  if(d.u)db.doc('users/'+d.u).update({ok:d.ok!=='true'}).catch(fail);
+ if(b.id==='print')print();
  if(b.id==='out')auth.signOut();
  if(b.id==='link'){const l=location.href.split('#')[0]+'#'+btoa(JSON.stringify(cfg));navigator.clipboard.writeText(l).then(()=>alert('Waa la koobiyay'),()=>prompt('Koobi',l))}
  if(b.id==='sell'){
-  const items=Object.entries(cart).map(([id,qty])=>{const p=products.find(x=>x.id===id);return p&&{id,qty,name:p.name,price:p.price}}).filter(Boolean);
+  const items=Object.entries(cart).map(([id,qty])=>{const p=products.find(x=>x.id===id);return p&&{id,qty,name:p.name,price:p.price,cost:p.cost||0}}).filter(Boolean);
+  const credit=$('credit').checked;if(items.some(i=>!i.price))return alert('Alaab qiimo ma leh');
+  if(credit&&!cust.trim())return alert('Deyn: qor magaca macmiilka');
   if(!items.length||!confirm('Iibi '+total()+' DJF?'))return;
   const w=db.batch();
-  w.set(db.collection('sales').doc(),{items,total:total(),uid:me.uid,by:name,day:day(),at:Date.now()});
+  const ref=db.collection('sales').doc();cust=cust.trim();inv={credit,cust,items,total:total(),by:name,at:Date.now()};
+  w.set(ref,{credit,cust,items,total:total(),uid:me.uid,by:name,day:day(),at:inv.at});
   items.forEach(i=>w.update(db.doc('products/'+i.id),{stock:firebase.firestore.FieldValue.increment(-i.qty)}));
-  w.commit().catch(fail);cart={};q='';draw();
+  w.commit().catch(fail);cart={};q='';cust='';tab='inv';draw();
  }
  if(b.id==='add'){
   const w=db.batch();let n=0;
   for(const line of $('bulk').value.split('\n')){const a=line.split(',').map(x=>x.trim());if(a.length<3||!a[0]||!a[1]||!a[2]||isNaN(a[1])||isNaN(a[2]))continue;
    const old=products.find(p=>p.name.toLowerCase()===a[0].toLowerCase());
-   w.set(old?db.doc('products/'+old.id):db.collection('products').doc(),{name:a[0],price:+a[1],stock:+a[2]});n++}
+   w.set(old?db.doc('products/'+old.id):db.collection('products').doc(),{name:a[0],price:+a[1],stock:+a[2],cost:+a[3]||old?.cost||0});n++}
   if(!n)return alert('Qor sida: magac, qiimo, tirada');
   $('bulk').value='';w.commit().catch(fail);draw();
  }
